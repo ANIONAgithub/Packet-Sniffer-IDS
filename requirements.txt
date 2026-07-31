@@ -1,0 +1,4 @@
+scapy
+yara-python
+numpy
+scikit-learn
