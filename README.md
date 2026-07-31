@@ -1,4 +1,4 @@
-# AI-Powered Network Packet Analyzer & IDS
+# Network Packet Analyzer & IDS
 
 An advanced, real-time Network Packet Analyzer and Intrusion Detection System (IDS) built with Python. This tool captures network traffic, decodes multiple protocols, and utilizes YARA rules and Machine Learning to detect malicious activities and network anomalies.
 
