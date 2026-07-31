@@ -24,3 +24,67 @@ Before running this application, ensure you have the following installed:
    ```bash
    git clone [https://github.com/yourusername/your-repo-name.git](https://github.com/yourusername/your-repo-name.git)
    cd your-repo-name
+
+   ## 🛠️ Step-by-Step Installation & Running Guide
+
+Follow these steps to set up and run the Packet Sniffer & IDS on your local machine:
+
+### 📌 Step 1: Install Npcap (Required for Windows)
+Scapy requires **Npcap** to capture live network packets on Windows.
+1. Download the installer from the [Official Npcap Website](https://npcap.com/#download).
+2. During installation, make sure to check the option: **"Install Npcap in WinPcap API-compatible Mode"**.
+
+---
+
+### 📌 Step 2: Clone the Repository
+Open your Terminal or Command Prompt and run:
+```bash
+git clone [https://github.com/ANIONAgithub/Packet-Sniffer-IDS.git](https://github.com/ANIONAgithub/Packet-Sniffer-IDS.git)
+cd Packet-Sniffer-IDS
+```
+
+---
+
+### 📌 Step 3: Install Dependencies
+Install all required Python libraries using the `requirements.txt` file:
+```bash
+pip install -r requirements.txt
+```
+
+---
+
+### 📌 Step 4: Run the Application
+Since packet sniffing requires raw socket access, you must run the application with **Administrator / Root privileges**.
+
+* **On Windows:**
+  1. Search for `cmd` in the Start Menu.
+  2. Right-click on **Command Prompt** and select **"Run as Administrator"**.
+  3. Navigate to the project directory and run:
+     ```cmd
+     python gui1.py
+     ```
+
+* **On Linux / macOS:**
+  ```bash
+  sudo python3 gui1.py
+  ```
+
+---
+
+## 🔍 GUI Overview
+
+* **Packet List Pane:** Displays live captured packets. Malicious/anomalous packets are highlighted in **Red**, while clean packets alternate between **Sky Blue** and **Blue**.
+* **Raw Data Pane:** Displays Hex and ASCII dump of the selected packet's payload.
+* **Report Pane:** Provides a detailed inspection report, including YARA match results, threat intelligence, and ML anomaly scores.
+
+---
+
+## ⚠️ Troubleshooting & Notes
+
+* **Wi-Fi Interface:** The default network interface is set to `"Wi-Fi"`. If you are using Ethernet or a different network adapter, update the interface name in `capture.py`.
+* **YARA Rules:** Ensure `valhalla-rules.yar` remains in the root folder for signature scanning to function properly.
+
+---
+
+## ⚠️ Disclaimer
+This tool is developed for **educational and defensive security research purposes only**. Do not use it on networks without authorization.
