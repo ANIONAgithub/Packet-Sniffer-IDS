@@ -4,7 +4,6 @@ from scapy.contrib.ospf import OSPF_Hdr
 from scapy.layers.dns import DNS, DNSQR, DNSRR
 from scapy.layers.inet6 import IPv6, ICMPv6EchoRequest, ICMPv6EchoReply, ICMPv6Unknown, ICMPv6ND_NS, \
     ICMPv6ND_NA
-from scapy.layers.inet6 import ICMPv6ND_NS, ICMPv6ND_NA, ICMPv6EchoRequest, ICMPv6EchoReply
 from scapy.layers.inet import IP, TCP, UDP, ICMP
 from scapy.layers.l2 import Ether, ARP, Dot1Q, LLC, STP
 from scapy.layers.ppp import PPPoED
@@ -13,22 +12,20 @@ import gui1
 import Raw_application
 import Scanner
 
-app =gui1.PacketViewer()
+app = gui1.PacketViewer()
 
-
-interface="Wi-Fi"
+interface = "Wi-Fi"
 iface = conf.iface
 ip_address = get_if_addr(iface)
 
 
-
-#Time information
-
+# Time information
 def packet_counter():
     count = 1
     while True:
         yield count
         count += 1
+
 
 counter = packet_counter()
 
@@ -39,8 +36,6 @@ def Time(packet):
 
 
 def Network_protocol(Protocol_no):
-
-
     protocol_map = {
         0: "HOPOPT", 1: "ICMP", 2: "IGMP", 3: "GGP", 4: "IP-in-IP",
         5: "ST", 6: "TCP", 7: "CBT", 8: "EGP", 9: "IGP",
@@ -73,12 +68,10 @@ def Network_protocol(Protocol_no):
         138: "manet", 139: "HIP", 140: "Shim6", 141: "WESP", 142: "ROHC",
         143: "Ethernet", 144: "Unassigned", 253: "Experimental Use", 254: "Experimental Use", 255: "Reserved"
     }
-
     return protocol_map.get(Protocol_no, "Unknown")
 
 
-
-def macadress_protocol(Ether_type ):
+def macadress_protocol(Ether_type):
     protocols = {
         0x0800: "IPv4", 0x0806: "ARP", 0x0842: "WoL", 0x22EA: "SRP", 0x22F0: "AVTP", 0x22F3: "TRILL",
         0x6002: "DEC_MOP_RC", 0x6003: "DECnet_Phase_IV", 0x6004: "DEC_LAT", 0x8035: "RARP",
@@ -96,13 +89,10 @@ def macadress_protocol(Ether_type ):
     return protocols.get(Ether_type, "Unknown")
 
 
-
-
-#Tcp's all Flag understanding Format
+# Tcp's all Flag understanding Format
 def tcp_flag_mapper(packet):
     flags = packet[TCP].flags
-    ack_number=packet[TCP].ack
-    # Define a dictionary to map flag combinations
+    ack_number = packet[TCP].ack
     if flags == 'S':
         return "SYN "
     elif flags == 'A':
@@ -119,28 +109,26 @@ def tcp_flag_mapper(packet):
         return "ECE "
     elif flags == 'C':
         return "CWR "
-
-        # For paired flags:
     elif flags == 'SA':
-         return f"SYN, ACK({ack_number})"
+        return f"SYN, ACK({ack_number})"
     elif flags == 'FA':
-         return f"FIN, ACK({ack_number})"
+        return f"FIN, ACK({ack_number})"
     elif flags == 'SF':
         return "SYN, FIN"
     elif flags == 'RS':
-         return "RST, SYN"
+        return "RST, SYN"
     elif flags == 'PA':
         return f"PSH, ACK({ack_number})"
     elif flags == 'SR':
-         return "SYN, RST"
+        return "SYN, RST"
     elif flags == 'FP':
-          return "FIN, PSH"
+        return "FIN, PSH"
     elif flags == 'AE':
         return f"ACK({ack_number}), ECE"
     elif flags == 'SC':
         return "SYN, CWR"
     elif flags == 'AF':
-         return f"ACK({ack_number}), FIN"
+        return f"ACK({ack_number}), FIN"
     elif flags == 'AP':
         return f"ACK({ack_number}), PSH"
     elif flags == 'AR':
@@ -151,8 +139,6 @@ def tcp_flag_mapper(packet):
         return f"ACK({ack_number}), CWR"
     elif flags == 'FS':
         return "FIN, SYN"
-    elif flags == 'FP':
-        return "FIN, PSH"
     elif flags == 'FR':
         return "FIN, RST"
     elif flags == 'FU':
@@ -190,11 +176,11 @@ def tcp_flag_mapper(packet):
     elif flags == 'US':
         return "URG, SYN"
     elif flags == 'UF':
-         return "URG, FIN"
+        return "URG, FIN"
     elif flags == 'UP':
         return "URG, PSH"
     elif flags == 'UR':
-         return "URG, RST"
+        return "URG, RST"
     elif flags == 'UE':
         return "URG, ECE"
     elif flags == 'UC':
@@ -230,11 +216,10 @@ def tcp_flag_mapper(packet):
     else:
         return "Unknown Flag Combination"
 
-   # Shortened output with human-readable options
+
 def Tcp_option(packet):
     option_list = packet[TCP].options
     if option_list:
-        # Take the first option's code
         option_no = option_list[0][0]
         readable_options = {
             0: "EOL", 1: "NOP", 2: "MSS", 3: "Window Scale", 4: "SACK Permitted", 5: "SACK",
@@ -250,59 +235,50 @@ def Tcp_option(packet):
         return ""
 
 
-# def color(No):
-#     if No % 2 == 0:
-#            return "sky"
-#     else:
-#            return "blue"
-
-#
-
-    #For V4 Source IP
-def Source_ip(packet)  :
+def Source_ip(packet):
     Src_ip = packet[IP].src
     ip_address = get_if_addr("Wi-Fi")
     if ip_address == Src_ip:
-      return f"{Src_ip}(own)"
+        return f"{Src_ip}(own)"
     else:
-      return Src_ip
+        return Src_ip
 
-#For V4 Destination IP
+
 def Destination_ip(packet):
-     Dst_ip = packet[IP].dst
-     ip_address = get_if_addr("Wi-Fi")
-     if ip_address == Dst_ip:
-       return f"{Dst_ip}(own)"
-     else:
-       return Dst_ip
+    Dst_ip = packet[IP].dst
+    ip_address = get_if_addr("Wi-Fi")
+    if ip_address == Dst_ip:
+        return f"{Dst_ip}(own)"
+    else:
+        return Dst_ip
 
-#Icmp Type for IPv4
+
 def icmp_v4(packet):
-    Type=packet[ICMP].type
-
+    Type = packet[ICMP].type
     icmpv4_dict = {
-        0: " Reply",3: "Destination Unreachable",4: "Source Quench (Deprecated)",5: "Redirect",8: " Request",9: "Router Advertisement",
-        10: "Router Solicitation",11: "Time Exceeded",12: "Parameter Problem",13: "Timestamp Request",14: "Timestamp Reply",15: "Information Request (Obsolete)",
-        16: "Information Reply (Obsolete)",17: "Address Mask Request (Obsolete)",18: "Address Mask Reply (Obsolete)",30: "Traceroute (Deprecated)",
+        0: " Reply", 3: "Destination Unreachable", 4: "Source Quench (Deprecated)", 5: "Redirect", 8: " Request",
+        9: "Router Advertisement", 10: "Router Solicitation", 11: "Time Exceeded", 12: "Parameter Problem",
+        13: "Timestamp Request", 14: "Timestamp Reply", 15: "Information Request (Obsolete)",
+        16: "Information Reply (Obsolete)", 17: "Address Mask Request (Obsolete)",
+        18: "Address Mask Reply (Obsolete)", 30: "Traceroute (Deprecated)",
     }
-    return icmpv4_dict.get(Type,"Unknown ")
+    return icmpv4_dict.get(Type, "Unknown ")
 
-#Icmp v6 Type informaton
+
 def ICMP_type_v6(packet):
-
     Type = packet[ICMP].type
     icmpv6_dict = {
-        1: "Destination Unreachable",2: "Packet Too Big",3: "Time Exceeded",4: "Parameter Problem",128: "Echo Request",129: "Echo Reply",
-        130: "Multicast Listener Query",131: "Multicast Listener Report",132: "Multicast Listener Done",133: "Router Solicitation",
-        134: "Router Advertisement",135: "Neighbor Solicitation",136: "Neighbor Advertisement",137: "Redirect Message",138: "Router Renumbering",
-        139: "ICMP Node Information Query",140: "ICMP Node Information Response",141: "Inverse Neighbor Discovery Solicitation",
-        142: "Inverse Neighbor Discovery Advertisement",143: "Multicast Listener Discovery Report v2",
+        1: "Destination Unreachable", 2: "Packet Too Big", 3: "Time Exceeded", 4: "Parameter Problem",
+        128: "Echo Request", 129: "Echo Reply", 130: "Multicast Listener Query",
+        131: "Multicast Listener Report", 132: "Multicast Listener Done", 133: "Router Solicitation",
+        134: "Router Advertisement", 135: "Neighbor Solicitation", 136: "Neighbor Advertisement",
+        137: "Redirect Message", 138: "Router Renumbering", 139: "ICMP Node Information Query",
+        140: "ICMP Node Information Response", 141: "Inverse Neighbor Discovery Solicitation",
+        142: "Inverse Neighbor Discovery Advertisement", 143: "Multicast Listener Discovery Report v2",
     }
-    return icmpv6_dict.get(Type,"UNknown")
+    return icmpv6_dict.get(Type, "UNknown")
 
 
-
-#All protocol function
 def Tcp_v4(packet):
     time = Time(packet)
     Src_ip = Source_ip(packet)
@@ -318,17 +294,16 @@ def Tcp_v4(packet):
     Options = Tcp_option(packet)
     flag = tcp_flag_mapper(packet)
     No = next(counter)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
 
-    Service =Raw_application.Tcp_Protocol(Src_port, Dst_port)
-    if Service=="Unknown":
-        Information =f"TTL: {TTL} |  {Src_port} ----> {Dst_port} | {flag} | Window Size: {Window_size} |   {Options}"
-        app.insert(No,time,Src_ip,Dst_ip,Protocol,Checksum,Total_length,Information,colour,Raw_data,Report)
+    Service = Raw_application.Tcp_Protocol(Src_port, Dst_port)
+    if Service == "Unknown":
+        Information = f"TTL: {TTL} |  {Src_port} ----> {Dst_port} | {flag} | Window Size: {Window_size} |   {Options}"
     else:
         Information = f"TTL: {TTL}  | Service : {Service} |  {Src_port} ----> {Dst_port} | {flag} | Window Size: {Window_size} |   {Options}"
-        app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
+
 
 def UDP_v4(packet):
     time = Time(packet)
@@ -342,18 +317,15 @@ def UDP_v4(packet):
     Protocol = Network_protocol(protocol_num)
     ttl = packet[IP].ttl
     No = next(counter)
-    colour = Scanner.color(packet, No)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
     Service = Raw_application.Udp_protocol(Src_port, Dst_port)
-    Report = Scanner.Scan(packet)
     Raw_data = ""
 
     if Service == "Unknown":
-          Information = f" TTL: {ttl} |  {Src_port} ----> {Dst_port}  "
-          Packet.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
+        Information = f" TTL: {ttl} |  {Src_port} ----> {Dst_port}  "
     else:
-          Information = f" TTL: {ttl} | Service : {Service}  |  {Src_port} ----> {Dst_port}  "
-          app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
-
+        Information = f" TTL: {ttl} | Service : {Service}  |  {Src_port} ----> {Dst_port}  "
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
 
 def ICMP_v4(packet):
@@ -367,113 +339,102 @@ def ICMP_v4(packet):
     Total_length = len(packet)
     type = icmp_v4(packet)
     No = next(counter)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    Information=f" TTL :{TTL}  | Type : {type} | Sequence no: {Sequence_Number}"
-    app.insert(No,time,Src_ip,Dst_ip,Protocol,Checksum,Total_length,Information,colour,Raw_data,Report)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    Information = f" TTL :{TTL}  | Type : {type} | Sequence no: {Sequence_Number}"
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
 
 def ospf_v4(packet):
     time = Time(packet)
     ospf_layer = packet.getlayer(OSPF_Hdr)
-    ip_layer = packet.getlayer(IP)  # Access the IP layer
+    ip_layer = packet.getlayer(IP)
 
     Src_ip = ip_layer.src
     Dst_ip = ip_layer.dst
-    Total_length=len(packet)
+    Total_length = len(packet)
     msg_type = ospf_layer.type
     router_id = ospf_layer.routerID
     area_id = ospf_layer.areaID
     No = next(counter)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    Protocol = "OSPF"  # <-- Add this line
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    Protocol = "OSPF"
     Checksum = ip_layer.chksum
-   # Information = f"Type : {type}  ||{ip_layer} | Router Id:{router_id} | Area_id :{area_id} | Message Type :{msg_type}  "
     Information = f"Type : {msg_type} | Router Id: {router_id} | Area_id: {area_id}"
-
-    app.insert(No, time, Src_ip, Dst_ip,Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
-
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
 
-def dns(packet,Sign):
+def dns(packet, Sign):
+    if packet.haslayer(TCP):
+        Src_port = packet[TCP].sport
+        Dst_port = packet[TCP].dport
+    elif packet.haslayer(UDP):
+        Src_port = packet[UDP].sport
+        Dst_port = packet[UDP].dport
+    else:
+        Src_port = ""
+        Dst_port = ""
+    dns = packet[DNS]
 
-        if packet.haslayer(TCP):
-            Src_port = packet[TCP].sport
-            Dst_port = packet[TCP].dport
-        elif packet.haslayer(UDP):
-            Src_port = packet[UDP].sport
-            Dst_port = packet[UDP].dport
-        else :
-            Src_port = ""
-            Dst_port = ""
-        dns = packet[DNS]
+    if dns.qr == 0 and packet.haslayer(DNSQR):
+        domain = dns[DNSQR].qname.decode(errors='ignore')
+        qtype = dns[DNSQR].qtype
+        type_map = {
+            1: "IPv4 Address", 2: "Name Server", 5: "Canonical Name",
+            6: "Start of Authority", 12: "Pointer Record", 13: "Host Information",
+            15: "Mail Exchange", 16: "Text Record", 17: "Responsible Person",
+            18: "AFS Database", 24: "Signature", 25: "Public Key",
+            28: "IPv6 Address", 33: "Service Locator", 35: "Naming Authority Pointer",
+            36: "Key Exchange", 37: "Certificate", 39: "Delegation Name",
+            43: "Delegation Signer", 46: "DNSSEC Signature", 47: "Next Secure Record",
+            48: "DNSSEC Key", 50: "Next Secure Record v3", 51: "NSEC3 Parameters",
+            55: "Host Identity Protocol", 65: "HTTPS Binding Record", 99: "Sender Policy Framework",
+            255: "All Records", 257: "Certification Authority Authorization"
+        }
+        qtype_name = type_map.get(qtype, f" {qtype}")
 
-        if dns.qr == 0 and packet.haslayer(DNSQR):  # DNS Query
-            domain = dns[DNSQR].qname.decode(errors='ignore')
-            qtype = dns[DNSQR].qtype
-            type_map = {
-                1: "IPv4 Address", 2: "Name Server", 5: "Canonical Name",
-                6: "Start of Authority", 12: "Pointer Record", 13: "Host Information",
-                15: "Mail Exchange", 16: "Text Record", 17: "Responsible Person",
-                18: "AFS Database", 24: "Signature", 25: "Public Key",
-                28: "IPv6 Address", 33: "Service Locator", 35: "Naming Authority Pointer",
-                36: "Key Exchange", 37: "Certificate", 39: "Delegation Name",
-                43: "Delegation Signer", 46: "DNSSEC Signature", 47: "Next Secure Record",
-                48: "DNSSEC Key", 50: "Next Secure Record v3", 51: "NSEC3 Parameters",
-                55: "Host Identity Protocol", 65: "HTTPS Binding Record", 99: "Sender Policy Framework",
-                255: "All Records", 257: "Certification Authority Authorization"
-            }
+        Protocol = "DNS"
+        Checksum = "---"
+        Length = len(packet)
+        No = next(counter)
+        Report, colour = Scanner.Scan_and_Color(packet, No)
+        time = Time(packet)
+        Raw_data = ""
+        if packet.haslayer(IP):
+            Src_ip = Source_ip(packet)
+            Dst_ip = Destination_ip(packet)
+            ttl = packet[IP].ttl
+        elif packet.haslayer(IPv6):
+            Src_ip = packet[IPv6].src
+            Dst_ip = packet[IPv6].dst
+            ttl = packet[IPv6].hlim
 
-            qtype_name = type_map.get(qtype, f" {qtype}")
+        information = f" {Sign}TTL:{ttl} | Service : DNS | {Src_port} ----> {Dst_port} | DNS Query: {domain} | Type: {qtype_name}"
+        app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Length, information, colour, Raw_data, Report)
 
+    elif dns.qr == 1 and packet.haslayer(DNSRR):
+        domain = dns[DNSQR].qname.decode(errors='ignore') if packet.haslayer(DNSQR) else "Unknown"
+        ip = dns[DNSRR].rdata
 
-            Protocol = "DNS"
-            Checksum = "---"
-            Length = len(packet)
-            No = next(counter)
-            colour = Scanner.color(packet, No)
-            time = Time(packet)
-            Report = Scanner.Scan(packet)
-            Raw_data= ""
-            if packet.haslayer(IP):
-               Src_ip = Source_ip(packet)
-               Dst_ip = Destination_ip(packet)
-               ttl = packet[IP].ttl
-            elif packet.haslayer(IPv6) :
-                Src_ip = packet[IPv6].src
-                Dst_ip = packet[IPv6].dst
-                ttl = packet[IPv6].hlim
+        No = next(counter)
+        Report, colour = Scanner.Scan_and_Color(packet, No)
+        Raw_data = ""
+        Protocol = "DNS"
+        Checksum = "---"
+        Length = len(packet)
+        time = Time(packet)
+        if packet.haslayer(IP):
+            Src_ip = Source_ip(packet)
+            Dst_ip = Destination_ip(packet)
+            ttl = packet[IP].ttl
+        elif packet.haslayer(IPv6):
+            Src_ip = packet[IPv6].src
+            Dst_ip = packet[IPv6].dst
+            ttl = packet[IPv6].hlim
 
-            information = f" {Sign}TTL:{ttl} | Service : DNS | {Src_port} ----> {Dst_port} | DNS Query: {domain} | Type: {qtype_name}"
-            app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Length, information, colour,Raw_data,Report)
-
-        elif dns.qr == 1 and packet.haslayer(DNSRR):  # DNS Response
-            domain = dns[DNSQR].qname.decode(errors='ignore') if packet.haslayer(DNSQR) else "Unknown"
-            ip = dns[DNSRR].rdata
-
-            Report = Scanner.Scan(packet)
-            Raw_data = ""
-            Protocol = "DNS"
-            Checksum = "---"
-            Length = len(packet)
-            No = next(counter)
-            time = Time(packet)
-            if packet.haslayer(IP):
-                Src_ip = Source_ip(packet)
-                Dst_ip = Destination_ip(packet)
-                ttl = packet[IP].ttl
-            elif packet.haslayer(IPv6):
-                Src_ip = packet[IPv6].src
-                Dst_ip = packet[IPv6].dst
-                ttl = packet[IPv6].hlim
-
-            colour = Scanner.color(packet, No)
-            information = f"⚡ TTL:{ttl} | Service : DNS | {Src_port} ----> {Dst_port} | DNS Response: {domain} → {ip}"
-
-            app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Length, information, colour,Raw_data,Report)
+        information = f"⚡ TTL:{ttl} | Service : DNS | {Src_port} ----> {Dst_port} | DNS Response: {domain} → {ip}"
+        app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Length, information, colour, Raw_data, Report)
 
 
 def common_v4(packet):
@@ -486,15 +447,11 @@ def common_v4(packet):
     ttl = packet[IP].ttl
     Checksum = packet[IP].chksum
     No = next(counter)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data=""
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
     Information = f"TTL : {ttl}"
-    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
-
-
-#V6
 
 def TCP_v6(packet):
     time = Time(packet)
@@ -511,69 +468,50 @@ def TCP_v6(packet):
     Checksum = packet[TCP].chksum
     Options = packet[TCP].options
     No = next(counter)
-    colour = Scanner.color(packet, No)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
     Service = Raw_application.Tcp_Protocol(Src_port, Dst_port)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
+    Raw_data = ""
 
-    if Service=="Unknown":
-       Information = f" TTL: {ttl} | {Src_port} ----> {Dst_port} | {flag} | Window Size: {Window_size}  |  {Options}"
-       app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
-    else :
+    if Service == "Unknown":
+        Information = f" TTL: {ttl} | {Src_port} ----> {Dst_port} | {flag} | Window Size: {Window_size}  |  {Options}"
+    else:
         Information = f"TTL: {ttl} |Service : {Service}  |  {Src_port} ----> {Dst_port} | {flag} | Window Size: {Window_size}  |  {Options}"
-        app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
+
 
 def UDP_v6(packet):
-    time=Time(packet)
+    time = Time(packet)
     Src_ip = packet[IPv6].src
     Dst_ip = packet[IPv6].dst
     Src_port = packet[UDP].sport
     Dst_port = packet[UDP].dport
-    Total_length= len(packet)
+    Total_length = len(packet)
     Checksum = packet[UDP].chksum
     protocol_num = packet[IPv6].nh
     Protocol = Network_protocol(protocol_num)
     ttl = packet[IPv6].hlim
-    Service=Raw_application.Udp_protocol(Src_port, Dst_port)
+    Service = Raw_application.Udp_protocol(Src_port, Dst_port)
     No = next(counter)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    if Service=="Unknown":
-         Information = f" TTL: {ttl}  | {Src_port} ----> {Dst_port} "
-         app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    if Service == "Unknown":
+        Information = f" TTL: {ttl}  | {Src_port} ----> {Dst_port} "
     else:
         Information = f" TTL: {ttl}  | Service : {Service} | {Src_port} ----> {Dst_port} "
-        app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour,Raw_data,Report)
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
 
 def ICMP_v6(packet):
+    No = next(counter)
     time = Time(packet)
     Src_ip = packet[IPv6].src
     Dst_ip = packet[IPv6].dst
-    Protocol = "ICMPv6"
-
-    # Initialize default values
-    Checksum = 0
-    Sequence_Number = "N/A"
-    type_desc = "Unknown ICMPv6 type"
-
-    # Handle different ICMPv6 types
-
-
-def ICMP_v6(packet):
     try:
-        time = Time(packet)
-        Src_ip = packet[IPv6].src
-        Dst_ip = packet[IPv6].dst
         Protocol = "ICMPv6"
-
-        # Initialize default values
         type_desc = "Unknown ICMPv6"
         Checksum = 0
         Sequence_Number = "N/A"
 
-        # Check for specific ICMPv6 message types
         if packet.haslayer(ICMPv6EchoRequest):
             icmp = packet[ICMPv6EchoRequest]
             type_desc = "Echo Request"
@@ -592,9 +530,7 @@ def ICMP_v6(packet):
             icmp = packet[ICMPv6ND_NA]
             type_desc = "Neighbor Advertisement"
             Checksum = icmp.cksum
-        # Add more ICMPv6 types as needed...
         else:
-            # Fallback for other ICMPv6 types
             for layer in packet.layers():
                 if "ICMPv6" in str(layer):
                     icmp = packet[layer]
@@ -604,13 +540,10 @@ def ICMP_v6(packet):
 
         ttl = packet[IPv6].hlim
         Total_length = len(packet)
-        No = next(counter)
-        colour = Scanner.color(packet, No)
-        Report = Scanner.Scan(packet)
+        Report, colour = Scanner.Scan_and_Color(packet, No)
         Raw_data = bytes(packet) if packet.haslayer(Raw) else b""
 
         Information = f" TTL: {ttl} | Type: {type_desc} | Sequence no: {Sequence_Number}"
-
         app.insert(No, time, Src_ip, Dst_ip, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
     except Exception as e:
@@ -619,6 +552,7 @@ def ICMP_v6(packet):
             app.insert(No, time, Src_ip, Dst_ip, "ICMPv6 Error", 0, 0, f"Error: {str(e)}", "red", b"",
                        "Packet processing error")
 
+
 def common_v6(packet):
     time = Time(packet)
     Src_ip = packet[IPv6].src
@@ -626,212 +560,168 @@ def common_v6(packet):
     protocol_num = packet[IPv6].nh
     Protocol = Network_protocol(protocol_num)
     ttl = packet[IPv6].hlim
-    Total_length = len(packet)  # Get packet length
+    Total_length = len(packet)
     No = next(counter)
-    colour = Scanner.color(packet, No)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
     Information = f"TTL : {ttl}"
-    Report = Scanner.Scan(packet)
     Raw_data = ""
-    app.insert(No, time, Src_ip, Dst_ip, Protocol, "", Total_length, Information, colour,Raw_data,Report)
+    app.insert(No, time, Src_ip, Dst_ip, Protocol, "", Total_length, Information, colour, Raw_data, Report)
+
 
 def network_layer(packet):
-
-    # ✅ First: Check if it's DNS, then handle it
     if packet.haslayer(DNS):
         if packet.haslayer(UDP) or packet.haslayer(TCP):
-            dns(packet, "")  # or use "" if you don't want a symbol
-            return  # prevent duplicate handling
+            dns(packet, "")
+            return
 
-    # ✅ Then handle all other layers
     if packet.haslayer(IP) and packet.haslayer(TCP):
         Tcp_v4(packet)
-
     elif packet.haslayer(IP) and packet.haslayer(UDP):
         UDP_v4(packet)
-
     elif packet.haslayer(IP) and packet.haslayer(ICMP):
         ICMP_v4(packet)
-
     elif packet.haslayer(IP):
         common_v4(packet)
-
     elif packet.haslayer(IPv6) and packet.haslayer(TCP):
         TCP_v6(packet)
-
     elif packet.haslayer(IPv6) and packet.haslayer(UDP):
         UDP_v6(packet)
-
     elif packet.haslayer(IPv6) and (
             packet.haslayer(ICMPv6EchoRequest) or
             packet.haslayer(ICMPv6EchoReply) or
             packet.haslayer(ICMPv6ND_NS) or
             packet.haslayer(ICMPv6ND_NA) or
-            # Add other ICMPv6 types you want to handle
             any("ICMPv6" in str(layer) for layer in packet.layers())
     ):
         ICMP_v6(packet)
-
     elif packet.haslayer(IPv6):
         common_v6(packet)
 
 
-
-#Mac Packet
 def arp(pkt):
-
     if pkt.haslayer(ARP):
-        if pkt[ARP].op == 1:  # Request
-            No = next(counter)
+        No = next(counter)
+        Report, colour = Scanner.Scan_and_Color(pkt, No)
+        Total_length = len(pkt)
+        Protocol = "ARP"
+        time = Time(pkt)
+        Raw_data = ""
+
+        if pkt[ARP].op == 1:
             src_mac = pkt[ARP].hwsrc
-            Protocol="ARP"
-            Total_length=len(pkt)
-            colour = Scanner.color(packet, No)
             dst_ip = pkt[ARP].pdst
-            time = Time(pkt)
-            Report = Scanner.Scan(packet)
-            Raw_data = ""
             Information = f" ARP Request: Who has {dst_ip}? Tell {pkt[ARP].psrc}"
-            app.insert(No, time, src_mac,dst_ip, Protocol,"", Total_length, Information, colour, Raw_data,Report)
-
-        elif pkt[ARP].op == 2:  # Reply
-            No = next(counter)
+            app.insert(No, time, src_mac, dst_ip, Protocol, "", Total_length, Information, colour, Raw_data, Report)
+        elif pkt[ARP].op == 2:
             src_mac = pkt[ARP].hwsrc
             dst_mac = pkt[ARP].hwdst
-            Total_length = len(pkt)
-            time = Time(pkt)
-            Protocol="ARP"
-            colour = Scanner.color(packet, No)
-            Report = Scanner.Scan(packet)
-            Raw_data= ""
             Information = f" ARP Reply: {pkt[ARP].psrc} is at {pkt[ARP].hwsrc}"
-            app.insert(No, time, src_mac,dst_mac, Protocol, "", Total_length, Information, colour, Raw_data,Report)
+            app.insert(No, time, src_mac, dst_mac, Protocol, "", Total_length, Information, colour, Raw_data, Report)
         else:
-            No = next(counter)
             src_mac = pkt[ARP].hwsrc
             dst_mac = pkt[ARP].hwdst
-            Total_length = len(pkt)
-            time = Time(pkt)
-            Protocol = "ARP"
-            colour = Scanner.color(packet, No)
-            Report = Scanner.Scan(packet)
-            Raw_data = ""
             Information = f"Unknown ARP operation: {pkt[ARP].op}"
-            app.insert(No, time, src_mac, dst_mac, Protocol, "", Total_length, Information, colour, Raw_data,Report)
+            app.insert(No, time, src_mac, dst_mac, Protocol, "", Total_length, Information, colour, Raw_data, Report)
 
-# Extract and display all VLAN (802.1Q) details from the packet in a single print statement.
 
 def DOT1Q(packet):
     vlan_id = f" DOT1Q Packet: VLAN ID- {packet[Dot1Q].vlan}"
     priority = f" priority{packet[Dot1Q].prio}"
     ether_type = f"Type- {packet[Dot1Q].type}"
-    Total_length=len(packet)
+    Total_length = len(packet)
     No = next(counter)
     time = Time(packet)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    app.insert(No, time, vlan_id, priority, ether_type, "", Total_length, "", colour, Raw_data,Report)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    app.insert(No, time, vlan_id, priority, ether_type, "", Total_length, "", colour, Raw_data, Report)
 
-
-#"""Extract and display all STP (Spanning Tree Protocol) details in a single structured line."""
 
 def stp(packet):
-        # Store extracted STP information in variables
-        root_id =f"Stp Packet : Root Id - {packet[STP].rootid}"
-        bridge_id =f"Bridge ID - {packet[STP].bridgeid}"
-        path_cost = f"Path Cost - {packet[STP].pathcost}"
-        port_id = f"Port ID - {packet[STP].portid}"
-        msg_type = packet[STP].msgtype
-        full_summary = packet[STP].summary()
-        Total_length=len(packet)
-        time=Time(packet)
-        No = next(counter)
-        Report = Scanner.Scan(packet)
-        Raw_data= ""
-        Information=f"Type - {msg_type} | Summary : {full_summary}"
-        colour = Scanner.color(packet, No)
-        app.insert(No, time, root_id,bridge_id, port_id, path_cost, Total_length, Information, colour, Raw_data,Report)
+    root_id = f"Stp Packet : Root Id - {packet[STP].rootid}"
+    bridge_id = f"Bridge ID - {packet[STP].bridgeid}"
+    path_cost = f"Path Cost - {packet[STP].pathcost}"
+    port_id = f"Port ID - {packet[STP].portid}"
+    msg_type = packet[STP].msgtype
+    full_summary = packet[STP].summary()
+    Total_length = len(packet)
+    time = Time(packet)
+    No = next(counter)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    Information = f"Type - {msg_type} | Summary : {full_summary}"
+    app.insert(No, time, root_id, bridge_id, port_id, path_cost, Total_length, Information, colour, Raw_data, Report)
 
-# """Extract and display LLC (Logical Link Control) details."""
+
 def llc(packet):
-    Add="LLC Packet :"
-    dsap =f"DSAP - {packet[LLC].dsap}"
-    ssap =f"SSAP - {packet[LLC].ssap}"
-    Total_length=len(packet)
+    Add = "LLC Packet :"
+    dsap = f"DSAP - {packet[LLC].dsap}"
+    ssap = f"SSAP - {packet[LLC].ssap}"
+    Total_length = len(packet)
     control = packet[LLC].ctrl
     No = next(counter)
     time = Time(packet)
     Information = f"CONTROL - {control}"
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    colour = Scanner.color(packet, No)
-    app.insert(No, time, Add, dsap, ssap,"", Total_length, Information, colour, Raw_data,Report)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    app.insert(No, time, Add, dsap, ssap, "", Total_length, Information, colour, Raw_data, Report)
+
 
 def mpls(packet):
-    """Extract and display MPLS packet details."""
     label = f"MPLS Packet : Lable-{packet[MPLS].label}"
     exp = f"EXP -{packet[MPLS].exp}"
-    s_bit =f"S_Bit-{packet[MPLS].s}"
+    s_bit = f"S_Bit-{packet[MPLS].s}"
     ttl = packet[MPLS].ttl
     No = next(counter)
     Information = f"TTL : {ttl}"
-    Total_length=len(packet)
+    Total_length = len(packet)
     time = Time(packet)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    app.insert(No, time,label,exp,s_bit,"" ,Total_length, Information, colour, Raw_data,Report)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    app.insert(No, time, label, exp, s_bit, "", Total_length, Information, colour, Raw_data, Report)
 
 
-#"""Extract and display PPPoE Discovery packet details."""
 def pppoed(packet):
-    Add="ppoed Packet :"
+    Add = "ppoed Packet :"
     session_id = f" Session ID-{packet[PPPoED].sessionid}"
     code = f" Code-{packet[PPPoED].code}"
     Total_length = len(packet)
     No = next(counter)
     time = Time(packet)
-    colour = Scanner.color(packet, No)
-    Report = Scanner.Scan(packet)
-    Raw_data= ""
-    app.insert(No, time,Add, session_id,code, "", Total_length,"", colour, Raw_data,Report)
-
+    Report, colour = Scanner.Scan_and_Color(packet, No)
+    Raw_data = ""
+    app.insert(No, time, Add, session_id, code, "", Total_length, "", colour, Raw_data, Report)
 
 
 def common_mac(packet):
-    time=Time(packet)
-
+    time = Time(packet)
     src_mac = packet[Ether].src
     dst_mac = packet[Ether].dst
     Total_length = len(packet)
     type = packet[Ether].type
     Protocol = macadress_protocol(type)
     No = next(counter)
-    colour = Scanner.color(packet, No)
+    Report, colour = Scanner.Scan_and_Color(packet, No)
     Information = f"Type : {type}"
-    Report = Scanner.Scan(packet)
     Raw_data = ""
-    app.insert(No, time, src_mac, dst_mac, Protocol, "", Total_length, Information, colour, Raw_data,Report)
+    app.insert(No, time, src_mac, dst_mac, Protocol, "", Total_length, Information, colour, Raw_data, Report)
+
 
 def datalink_layer(packet):
-
-
-        if Ether in packet:
-        # Only process non-IP/IPv6 packets (ARP, VLAN, etc.)
-            if ARP in packet:
-               arp(packet)
-            elif Dot1Q in packet:
-                DOT1Q(packet)
-            elif STP in packet:
-                stp(packet)
-            elif LLC in packet:
-                llc(packet)
-            elif MPLS in packet:
-                mpls(packet)
-            elif PPPoED in packet:
-                pppoed(packet)
-            else:
-                common_mac(packet)
+    if Ether in packet:
+        if ARP in packet:
+            arp(packet)
+        elif Dot1Q in packet:
+            DOT1Q(packet)
+        elif STP in packet:
+            stp(packet)
+        elif LLC in packet:
+            llc(packet)
+        elif MPLS in packet:
+            mpls(packet)
+        elif PPPoED in packet:
+            pppoed(packet)
+        else:
+            common_mac(packet)
 
 
 def Raw_less_distribution(packet):
@@ -841,10 +731,10 @@ def Raw_less_distribution(packet):
         elif packet.haslayer(Ether):
             datalink_layer(packet)
     except Exception as e:
-        time=Time(packet)
+        time = Time(packet)
         No = next(counter)
-        colour = Scanner.color(packet, No)
-        Total_length=len(packet)
+        Report, colour = Scanner.Scan_and_Color(packet, No)
+        Total_length = len(packet)
         if packet.haslayer(IP):
             Src = Source_ip(packet)
             Dst = Destination_ip(packet)
@@ -863,19 +753,16 @@ def Raw_less_distribution(packet):
             Src = packet[Ether].src
             Dst = packet[Ether].dst
             type = packet[Ether].type
-            Checksum=""
+            Checksum = ""
             Protocol = macadress_protocol(type)
-            ttl=""
-        Report = Scanner.Scan(packet)
-        Raw_data= ""
+            ttl = ""
+        Raw_data = ""
         print(packet.summary)
         print()
         print(e)
         print()
         Information = f"TTL : {ttl} ,Error Message: RAW less Packet Error :{e}"
-        app.insert(No, time, Src, Dst, Protocol, Checksum, Total_length, Information, colour, Raw_data,Report)
+        app.insert(No, time, Src, Dst, Protocol, Checksum, Total_length, Information, colour, Raw_data, Report)
 
-#app.root.after(5000, app.root.destroy)
 
 app.run()
-
