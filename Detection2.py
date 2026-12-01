@@ -1,431 +1,413 @@
-import warnings
-
-import yara
-import numpy as np
-from sklearn.ensemble import IsolationForest
-from collections import defaultdict, deque
-import ipaddress
-import struct
-from datetime import datetime
-import re
+import binascii
 import hashlib
-import zlib
-from functools import lru_cache
+import json
+import os
+import tkinter as tk
+from datetime import datetime
+from tkinter import filedialog, messagebox, ttk
+from scapy.layers.inet import IP
+from scapy.layers.inet6 import IPv6
+from scapy.layers.l2 import Ether
+from scapy.sendrecv import sniff
+from scapy.packet import Raw
+from scapy.utils import wrpcap
+import threading
+import capture
+import Raw_application
+import Scanner
 
 
-class AdvancedPacketAnalyzer:
-    def __init__(self, rule_path='valhalla-rules.yar'):
-        # Optimized YARA rules loading
-        self.yara_rules = self._compile_yara_rules(rule_path)
+class PacketViewer:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("Packet Viewer")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
-        # Memory-efficient data structures
-        self.flow_stats = defaultdict(lambda: {
-            'size': deque(maxlen=50),
-            'interval': deque(maxlen=50),
-            'count': 0,
-            'last_time': None
-        })
-        self.mac_stats = defaultdict(lambda: {
-            'frame_count': 0,
-            'last_seen': None,
-            'first_seen': None
-        })
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        width = screen_width // 2 + 500
+        height = screen_height // 2 + 100
+        x = (screen_width - width) // 2
+        y = (screen_height - height) // 2 - 100
+        self.root.geometry(f"{width}x{height}+{x}+{y}")
 
-        # Threat intelligence with memory optimization
-        self.suspicious_ips = set()
-        self.tor_exit_nodes = set()
-        self.suspicious_macs = set()
+        # Starts as False so launching the app does not auto-start packet sniffing
+        self._capture_lock = threading.Lock()
+        self.is_capturing = False
+        self._sniff_thread_started = False
 
-        # Encrypted traffic whitelist (common encrypted ports)
-        self.encrypted_whitelist = {
-            443, 993, 995, 465, 989, 990, 5061, 1194, 8443,
-            5222, 5223, 5228, 5280, 5281, 853, 636, 563, 21
-        }
+        # Top control bar: Single Start/Stop Toggle Button + Save PCAP & Hash + Status
+        top_bar = tk.Frame(self.root, bg="#e6e1f2", pady=4, padx=8)
+        top_bar.pack(fill=tk.X)
 
-        # Anomaly detection with optimized parameters
-        self.anomaly_detector = IsolationForest(
-            contamination=0.01,
-            max_samples=256,
-            n_estimators=100,
-            random_state=42,
-            verbose=0
+        self.toggle_capture_btn = tk.Button(
+            top_bar,
+            text="Start Capture",
+            font=("Arial", 9, "bold"),
+            bg="#2e7d32",
+            fg="white",
+            width=14,
+            command=self.toggle_capture
         )
+        self.toggle_capture_btn.pack(side=tk.LEFT, padx=(0, 8))
 
-        # Thresholds and configuration
-        self.entropy_threshold = 7.0
-        self.trained = False
-        self.baseline_period = 1000
-        self.port_scan_threshold = 50
-        self.port_scan_window = 60
-        self.mac_flood_threshold = 1000
-        self.packet_count = 0
-        self.byte_freq = np.zeros(256, dtype=np.uint32)
+        self.save_pcap_btn = tk.Button(
+            top_bar,
+            text="Save PCAP & Hash",
+            font=("Arial", 9, "bold"),
+            bg="#6b5b95",
+            fg="white",
+            command=self.save_pcap_with_hash
+        )
+        self.save_pcap_btn.pack(side=tk.LEFT)
 
-    @lru_cache(maxsize=1024)
-    def _compile_yara_rules(self, rule_path):
-        try:
-            return yara.compile(filepath=rule_path)
-        except yara.Error as e:
+        self.status_label = tk.Label(
+            top_bar,
+            text="Status: Stopped | Captured packets: 0",
+            font=("Arial", 9, "italic"),
+            bg="#e6e1f2",
+            fg="#222222"
+        )
+        self.status_label.pack(side=tk.LEFT, padx=12)
 
-            return yara.compile(source='rule dummy { condition: false }')
+        # Layout setup
+        main_paned = tk.PanedWindow(self.root, orient=tk.VERTICAL, sashrelief=tk.RAISED, showhandle=True)
+        main_paned.pack(fill=tk.BOTH, expand=True)
 
-    def _parse_packet(self, packet_data):
-        """Optimized packet parsing with memory reuse"""
-        result = {
-            'type': 'unknown',
-            'src': None,
-            'dst': None,
-            'protocol': None,
-            'port': None,
-            'payload': packet_data,
-            'src_mac': None,
-            'dst_mac': None,
-            'ether_type': None
-        }
+        # Top: TreeView Frame
+        frame = tk.Frame(main_paned, bg="white")
+        frame.config(width=screen_width - 100, height=screen_height - 50)
+        frame.pack(pady=50)
+        main_paned.add(frame, stretch="always")
 
-        if len(packet_data) < 14:
-            return result
+        # Bottom: Raw + Report
+        packet_frame = tk.Frame(main_paned)
+        main_paned.add(packet_frame, minsize=200)
+        main_paned.paneconfigure(packet_frame, stretch='always')
 
-        # Ethernet header parsing
-        eth_header = packet_data[:14]
-        result.update({
-            'src_mac': eth_header[6:12].hex(':'),
-            'dst_mac': eth_header[0:6].hex(':'),
-            'ether_type': struct.unpack('!H', eth_header[12:14])[0]
-        })
-        payload = packet_data[14:]
+        # Lock maximum height dynamically after the window is resized
+        def limit_bottom_pane_height(event=None):
+            total_height = main_paned.winfo_height()
+            max_height = 300
+            current_height = packet_frame.winfo_height()
 
-        # IPv4
-        if result['ether_type'] == 0x0800 and len(payload) >= 20:
-            ip_header = payload[:20]
-            version = (ip_header[0] >> 4)
-            ihl = (ip_header[0] & 0xF) * 4
-            protocol = ip_header[9]
-            result.update({
-                'type': 'IPv4',
-                'src': str(ipaddress.IPv4Address(payload[12:16])),
-                'dst': str(ipaddress.IPv4Address(payload[16:20])),
-                'protocol': protocol,
-                'payload': payload[ihl:]
-            })
+            if current_height > max_height:
+                # Reduce the pane height if it exceeds the max
+                main_paned.sash_place(0, 0, total_height - max_height)
 
-            if protocol in [6, 17] and len(payload) >= ihl + 4:
-                src_port, dst_port = struct.unpack('!HH', payload[ihl:ihl + 4])
-                result['port'] = dst_port
+        # Bind resize event to enforce the max height
+        self.root.bind("<Configure>", limit_bottom_pane_height)
 
-        # IPv6
-        elif result['ether_type'] == 0x86DD and len(payload) >= 40:
-            next_header = payload[6]
-            result.update({
-                'type': 'IPv6',
-                'src': str(ipaddress.IPv6Address(payload[8:24])),
-                'dst': str(ipaddress.IPv6Address(payload[24:40])),
-                'protocol': next_header,
-                'payload': payload[40:]
-            })
+        packet_paned = tk.PanedWindow(packet_frame, orient=tk.HORIZONTAL, sashrelief=tk.RAISED,
+                                      sashwidth=10, showhandle=True)
+        packet_paned.pack(fill="both", expand=True)
 
-            if next_header in [6, 17] and len(payload) >= 48:
-                src_port, dst_port = struct.unpack('!HH', payload[40:44])
-                result['port'] = dst_port
+        # Left: Raw Data
+        left = tk.Frame(packet_paned, bg="#9b94b8")
+        raw_label = tk.Label(left, text="Raw Data", font=('Arial', 11, 'bold italic'), bg="#9b94b8", fg="black")
+        raw_label.pack(anchor="w", padx=10, pady=(5, 0))
+        self.raw_text = tk.Text(left, wrap=tk.NONE, font=('Courier', 10, 'bold italic'), bg="#f2e6ff", fg='black')
+        scrollbar_left = ttk.Scrollbar(left, orient="vertical", command=self.raw_text.yview)
+        self.raw_text.configure(yscrollcommand=scrollbar_left.set)
+        self.raw_text.pack(side="left", fill="both", expand=True)
+        scrollbar_left.pack(side="right", fill="y")
+        packet_paned.add(left, stretch="always")
 
-        # ARP
-        elif result['ether_type'] == 0x0806 and len(payload) >= 28:
-            result['type'] = 'ARP'
+        # Right: Report
+        right = tk.Frame(packet_paned, bg="#9b94b8")
+        raw_label = tk.Label(right, text="Scaning Report", font=('Arial', 11, 'bold italic'), bg="#9b94b8", fg="black")
+        raw_label.pack(anchor="w", padx=10, pady=(5, 0))
+        self.report_text = tk.Text(right, wrap=tk.WORD, font=('Arial', 10, 'bold italic'), bg="#d8cde0", fg='black')
+        scrollbar_right = ttk.Scrollbar(right, orient="vertical", command=self.report_text.yview)
+        self.report_text.configure(yscrollcommand=scrollbar_right.set)
+        self.report_text.pack(side="left", fill="both", expand=True)
+        scrollbar_right.pack(side="right", fill="y")
+        packet_paned.add(right, stretch="always")
 
+        # TreeView setup
+        violet_mixed = "#9b94b8"
+        style = ttk.Style()
+        style.theme_use("default")
+        style.configure("Treeview.Heading", background=violet_mixed, foreground="White",
+                        font=("Arial", 9, "bold italic"), padding=[5, 5])
+        style.configure("Treeview", rowheight=20, font=("Arial", 8, "bold italic"), padding=[4, 4])
+
+        self.tree = ttk.Treeview(frame, columns=(
+            "NO", "TIME", "SOURCE", "DESTINATION", "PROTOCOL", "CHKSUM", "LENGTH", "INFORMATION"), show="headings")
+
+        columns = [
+            ("NO", 50), ("TIME", 100), ("SOURCE", 150), ("DESTINATION", 150),
+            ("PROTOCOL", 100), ("CHKSUM", 80), ("LENGTH", 80), ("INFORMATION", 600)
+        ]
+        for col, width in columns:
+            self.tree.heading(col, text=col)
+            self.tree.column(col, width=width)
+
+        y_scrollbar = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=y_scrollbar.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        y_scrollbar.pack(side="right", fill="y")
+
+        self.tree.tag_configure("blue", background="#d8cde0", foreground="Black")
+        self.tree.tag_configure("sky", background="#f2e6ff", foreground="Black")
+        self.tree.tag_configure("red", background="Red", foreground="Black")
+
+        # Event binding
+        self.auto_scroll_active = True
+        self.tree.bind("<Button-1>", self.disable_autoscroll)
+        self.tree.bind("<MouseWheel>", self.disable_autoscroll)
+        self.tree.bind("<ButtonRelease-1>", self.check_scroll_position)
+        self.tree.bind("<<TreeviewSelect>>", self.show_packet_details)
+        self.monitor_scroll()
+
+        # Data store
+        self.packet_data = {}
+        self.captured_packets = []
+        self.current_packet_id = 0
+
+    def _update_status_label(self):
+        state_text = "Capturing" if self.is_capturing else "Stopped"
+        self.status_label.config(text=f"Status: {state_text} | Captured packets: {len(self.captured_packets)}")
+
+    def clear_screen_and_reset_counter(self):
+        """Clear TreeView, details panes, stored packets, and reset packet numbering to 1"""
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+
+        self.packet_data.clear()
+        self.captured_packets.clear()
+        self.current_packet_id = 0
+        self.auto_scroll_active = True
+
+        if hasattr(capture, "packet_counter"):
+            capture.counter = capture.packet_counter()
+
+        self.raw_text.config(state=tk.NORMAL)
+        self.raw_text.delete(1.0, tk.END)
+        self.raw_text.config(state=tk.DISABLED)
+
+        self.report_text.config(state=tk.NORMAL)
+        self.report_text.delete(1.0, tk.END)
+        self.report_text.config(state=tk.DISABLED)
+
+        self._update_status_label()
+
+    def set_capture_state(self, active: bool, clear_on_stop: bool = False):
+        with self._capture_lock:
+            self.is_capturing = active
+
+        if active:
+            self.clear_screen_and_reset_counter()
+            self.toggle_capture_btn.config(text="Stop Capture", bg="#b83b3b")
+            if not self._sniff_thread_started:
+                self._sniff_thread_started = True
+                threading.Thread(target=self.start_sniffing, daemon=True).start()
         else:
-            result['type'] = 'Ethernet'
+            if clear_on_stop:
+                self.clear_screen_and_reset_counter()
+            self.toggle_capture_btn.config(text="Start Capture", bg="#2e7d32")
 
-        return result
+        self._update_status_label()
 
-    def _calculate_entropy(self, data):
-        """Optimized entropy calculation using numpy"""
-        if not data or len(data) < 16:
-            return 0.0
+    def toggle_capture(self):
+        with self._capture_lock:
+            currently_capturing = self.is_capturing
 
-        self.byte_freq.fill(0)
-        np.add.at(self.byte_freq, np.frombuffer(data, dtype=np.uint8), 1)
+        if currently_capturing:
+            self.set_capture_state(False, clear_on_stop=True)
+        else:
+            self.set_capture_state(True)
 
-        probs = self.byte_freq[self.byte_freq > 0] / len(data)
-        return -np.sum(probs * np.log2(probs))
+    @staticmethod
+    def _compute_file_sha256(filepath):
+        sha256 = hashlib.sha256()
+        with open(filepath, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                sha256.update(chunk)
+        return sha256.hexdigest()
 
-    def _detect_encrypted_traffic(self, payload):
-        """Advanced encrypted traffic detection with protocol awareness"""
-        if not payload or len(payload) < 8:
-            return (False, "Too small to analyze")
+    def save_pcap_with_hash(self):
+        # Automatically stop capturing without clearing screen immediately
+        self.set_capture_state(False, clear_on_stop=False)
 
-        # Protocol detection
-        protocol = self._identify_protocol(payload)
-        if protocol:
-            return protocol
-
-        # Entropy analysis
-        entropy = self._calculate_entropy(payload)
-        if len(payload) > 128 and entropy > self.entropy_threshold:
-            return (True, "High entropy payload")
-
-        return (False, "No encryption detected")
-
-    @lru_cache(maxsize=256)
-    def _identify_protocol(self, payload_prefix):
-        """Cached protocol identification (uses first 64 bytes for cache key)"""
-        prefix = payload_prefix[:64] if len(payload_prefix) >= 64 else payload_prefix
-
-        # TLS/SSL
-        if len(prefix) > 5 and prefix[0] == 0x16 and prefix[5] == 0x01:
-            return (True, "TLS Handshake")
-
-        # SSH
-        if prefix.startswith(b'SSH-'):
-            return (True, "SSH")
-
-        # VPN protocols
-        if len(prefix) > 16:
-            if prefix[0] == 0x01 and prefix[1] == 0x00:  # WireGuard
-                return (True, "WireGuard VPN")
-            if prefix[:8] == b'OpenVPN':
-                return (True, "OpenVPN")
-
-        return None
-
-    def _extract_features(self, packet_meta):
-        """Optimized feature extraction with fixed-size arrays"""
-        features = np.zeros(5, dtype=np.float32)  # Fixed size for memory efficiency
-
-        payload = packet_meta.get('payload', b'')
-        features[0] = len(payload)
-        features[1] = self._calculate_entropy(payload)
-
-        if packet_meta.get('type') in ['IPv4', 'IPv6']:
-            flow_key = f"{packet_meta.get('src', '')}-{packet_meta.get('dst', '')}"
-            flow = self.flow_stats[flow_key]
-
-            if flow['size']:
-                features[2] = np.mean(flow['size'])
-                features[3] = np.std(flow['size']) if len(flow['size']) > 1 else 0
-                features[4] = np.mean(flow['interval']) if flow['interval'] else 0
-
-        return features.reshape(1, -1)
-
-    def _check_behavioral_anomalies(self, packet_meta):
-        """Optimized behavioral analysis"""
-        current_time = datetime.now()
-
-        # IP-based anomalies
-        if packet_meta['type'] in ['IPv4', 'IPv6']:
-            src_ip = packet_meta['src']
-
-            if src_ip not in self.flow_stats:
-                self.flow_stats[src_ip]['first_seen'] = current_time
-                self.flow_stats[src_ip]['connections'] = set()
-
-            if packet_meta.get('port'):
-                self.flow_stats[src_ip]['connections'].add(packet_meta['port'])
-                if len(self.flow_stats[src_ip]['connections']) > self.port_scan_threshold:
-                    time_window = (current_time - self.flow_stats[src_ip]['first_seen']).total_seconds()
-                    if time_window < self.port_scan_window:
-                        return "PortScan detected"
-
-        # MAC-based anomalies
-        elif packet_meta['type'] == 'Ethernet':
-            src_mac = packet_meta['src_mac']
-            self.mac_stats[src_mac]['frame_count'] += 1
-
-            # Track new MACs in last minute
-            new_macs = sum(1 for mac, stats in self.mac_stats.items()
-                           if (current_time - stats['first_seen']).total_seconds() < 60)
-            if new_macs > self.mac_flood_threshold:
-                return "MAC flooding detected"
-
-        return None
-
-    def update_flow_stats(self, packet_meta):
-        """Optimized flow statistics update"""
-        current_time = datetime.now()
-
-        if packet_meta['type'] in ['IPv4', 'IPv6']:
-            flow_key = f"{packet_meta['src']}-{packet_meta['dst']}"
-            flow = self.flow_stats[flow_key]
-
-            if flow['last_time']:
-                interval = (current_time - flow['last_time']).total_seconds()
-                flow['interval'].append(interval)
-
-            flow['size'].append(len(packet_meta['payload']))
-            flow['count'] += 1
-            flow['last_time'] = current_time
-
-        elif packet_meta['type'] == 'Ethernet':
-            mac_key = packet_meta['src_mac']
-            if not self.mac_stats[mac_key]['first_seen']:
-                self.mac_stats[mac_key]['first_seen'] = current_time
-            self.mac_stats[mac_key]['frame_count'] += 1
-            self.mac_stats[mac_key]['last_seen'] = current_time
-
-    # def train_anomaly_detector(self):
-    #     """Batch training with memory efficiency"""
-    #     if self.packet_count < self.baseline_period or self.trained:
-    #         return
-    #
-    #     print("Training anomaly detector...")
-    #     features = []
-    #
-    #     # Process flows in chunks
-    #     for flow in self.flow_stats.values():
-    #         if flow['count'] > 10:
-    #             features.append([
-    #                 np.mean(flow['size']) if flow['size'] else 0,
-    #                 np.std(flow['size']) if len(flow['size']) > 1 else 0,
-    #                 np.mean(flow['interval']) if flow['interval'] else 0,
-    #                 flow['count']
-    #             ])
-    #
-    #     # Train if we have enough samples
-    #     if len(features) >= 100:
-    #         self.anomaly_detector.fit(features)
-    #         self.trained = True
-    #         # print(f"Training complete with {len(features)} samples")
-
-
-    def train_anomaly_detector(self):
-        """Batch training with memory efficiency"""
-        if self.packet_count < self.baseline_period or self.trained:
+        packets_snapshot = list(self.captured_packets)
+        if not packets_snapshot:
+            messagebox.showwarning("No Packets", "Capture stopped. No packets available to save into a PCAP file.")
             return
 
-        print("Training anomaly detector...")
-        features = []
+        default_name = f"capture_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pcap"
+        pcap_path = filedialog.asksaveasfilename(
+            title="Save Captured Packets as PCAP",
+            initialfile=default_name,
+            defaultextension=".pcap",
+            filetypes=[("PCAP Files", "*.pcap"), ("All Files", "*.*")]
+        )
+        if not pcap_path:
+            return
 
-        # Process flows in chunks
-        for flow in self.flow_stats.values():
-            if flow['count'] > 10:
-                features.append([
-                    np.mean(flow['size']) if flow['size'] else 0,
-                    np.std(flow['size']) if len(flow['size']) > 1 else 0,
-                    np.mean(flow['interval']) if flow['interval'] else 0,
-                    flow['count']
-                ])
+        try:
+            wrpcap(pcap_path, packets_snapshot)
+            sha256_hash = self._compute_file_sha256(pcap_path)
 
-        # Train if we have enough samples
-        if len(features) >= 100:
-            try:
-                # Convert warnings to exceptions for this block
-                with warnings.catch_warnings():
-                    warnings.filterwarnings('error', category=UserWarning)
+            base_no_ext, _ = os.path.splitext(pcap_path)
+            meta_path = f"{base_no_ext}.meta.json"
+            metadata = {
+                "pcap_file": os.path.basename(pcap_path),
+                "pcap_abs_path": os.path.abspath(pcap_path),
+                "packet_count": len(packets_snapshot),
+                "hash_algorithm": "SHA-256",
+                "sha256": sha256_hash,
+                "saved_at": datetime.now().isoformat()
+            }
+            with open(meta_path, "w", encoding="utf-8") as mf:
+                json.dump(metadata, mf, indent=4)
 
-                    self.anomaly_detector.fit(features)
-                    self.trained = True
-                    print(f"Training complete with {len(features)} samples")
+            print(f"[OK] Capture stopped & saved PCAP: {pcap_path}")
+            print(f"[OK] SHA-256: {sha256_hash}")
+            print(f"[OK] Metadata saved: {meta_path}")
 
-            except UserWarning as uw:
-                # Handle the specific max_samples warning
-                if "max_samples" in str(uw):
-                    print(f"Adjusted training: {str(uw)}")
-                    # Retry with adjusted parameters
-                    self.anomaly_detector.max_samples = min(256, len(features))
-                    self.anomaly_detector.fit(features)
-                    self.trained = True
-                else:
-                    print(f"Warning during training: {str(uw)}")
+            messagebox.showinfo(
+                "Capture Stopped — PCAP & Metadata Saved",
+                f"Capture has been automatically stopped.\n"
+                f"Click 'Start Capture' later to clear & begin from packet #1.\n\n"
+                f"Packets saved: {len(packets_snapshot)}\n"
+                f"PCAP: {os.path.basename(pcap_path)}\n"
+                f"Metadata: {os.path.basename(meta_path)}\n\n"
+                f"SHA-256:\n{sha256_hash}"
+            )
+        except Exception as e:
+            messagebox.showerror("Save Error", f"Failed to save PCAP file:\n{e}")
 
-            except Exception as e:
-                print(f"Error during anomaly detector training: {str(e)}")
-                self.trained = False
-
-
-    def scan_packet(self, packet_data):
-        """Optimized packet scanning pipeline"""
-        self.packet_count += 1
-        results = {
-            'packet_type': 'unknown',
-            'yara': [],
-            'anomaly': None,
-            'encrypted': False,
-            'encryption_info': None,
-            'behavioral': None,
-            'threat_intel': None,
-            'deep_inspection': None
+    def insert(self, packet_id, time, source, destination, protocol, chksum, length, information, color, raw_data, scan_report):
+        packet_id_str = str(packet_id)
+        self.packet_data[packet_id_str] = {
+            "raw": raw_data if raw_data else b'',
+            "report": scan_report if scan_report else "No scan report available"
         }
 
-        # Parse packet (memory efficient)
-        packet_meta = self._parse_packet(packet_data)
-        results['packet_type'] = packet_meta['type']
+        self.tree.insert("", "end", iid=packet_id_str,
+                         values=(packet_id, time, source, destination, protocol, chksum, length, information),
+                         tags=(color))
+        self._update_status_label()
 
-        # Update statistics
-        self.update_flow_stats(packet_meta)
+    def show_packet_details(self, event=None):
+        selected = self.tree.selection()
+        if not selected:
+            return
 
-        # Train periodically
-        if not self.trained and self.packet_count % 100 == 0:
-            self.train_anomaly_detector()
+        packet_id = selected[0]
+        data = self.packet_data.get(packet_id, {})
 
-        # 1. Encrypted traffic detection (fast path first)
-        enc_result = self._detect_encrypted_traffic(packet_meta['payload'])
-        if isinstance(enc_result, tuple):
-            results['encrypted'], results['encryption_info'] = enc_result
+        self.raw_text.config(state=tk.NORMAL)
+        self.report_text.config(state=tk.NORMAL)
+        self.raw_text.delete(1.0, tk.END)
+        self.report_text.delete(1.0, tk.END)
 
-        # 2. YARA scanning (skip if encrypted and not suspicious)
-        if not results['encrypted'] or packet_meta.get('port') not in self.encrypted_whitelist:
+        # Raw data (hex + ASCII)
+        raw_bytes = data.get("raw", b'')
+        if raw_bytes:
             try:
-                yara_matches = self.yara_rules.match(data=packet_meta['payload'], fast=True)
-                results['yara'] = [match.rule for match in yara_matches]
+                hex_str = binascii.hexlify(raw_bytes).decode('ascii')
+                ascii_str = ''.join([chr(b) if 32 <= b <= 126 else '.' for b in raw_bytes])
+                output = []
+                for i in range(0, len(hex_str), 32):
+                    offset = f"{i // 2:04x}"
+                    hex_part = ' '.join([hex_str[j:j + 2] for j in range(i, min(i + 32, len(hex_str)), 2)])
+                    ascii_part = ascii_str[i // 2:(i // 2) + 16]
+                    output.append(f"{offset}  {hex_part.ljust(47)}  {ascii_part}")
+                self.raw_text.insert(tk.END, '\n'.join(output))
             except Exception as e:
-                print(f"YARA scan error: {e}")
+                self.raw_text.insert(tk.END, f"Error displaying raw data: {str(e)}")
+        else:
+            self.raw_text.insert(tk.END, "No raw data available.")
 
-        # 3. Behavioral analysis
-        results['behavioral'] = self._check_behavioral_anomalies(packet_meta)
+        report = data.get("report", "No scan report available")
+        self.report_text.insert(tk.END, report)
 
-        # 4. Threat intelligence
-        if packet_meta['type'] in ['IPv4', 'IPv6'] and packet_meta['src']:
-            if packet_meta['src'] in self.suspicious_ips:
-                results['threat_intel'] = "Known malicious IP"
-            elif packet_meta['src'] in self.tor_exit_nodes:
-                results['threat_intel'] = "TOR exit node"
+        self.raw_text.config(state=tk.DISABLED)
+        self.report_text.config(state=tk.DISABLED)
 
-        # 5. Anomaly detection (only if trained)
-        if self.trained:
-            features = self._extract_features(packet_meta)
-            anomaly_score = self._calculate_anomaly_score(features)
-            if anomaly_score < -0.5:
-                results['anomaly'] = f"Network anomaly (score: {anomaly_score:.2f})"
+    def monitor_scroll(self):
+        if self.auto_scroll_active:
+            last_item = self.tree.get_children()
+            if last_item:
+                self.tree.see(last_item[-1])
+        self.root.after(100, self.monitor_scroll)
 
-        # 6. Deep inspection for suspicious encrypted traffic
-        if results['encrypted'] and packet_meta.get('port') not in self.encrypted_whitelist:
-            results['deep_inspection'] = self._deep_inspect(packet_meta)
+    def disable_autoscroll(self, event):
+        self.auto_scroll_active = False
 
-        return results
+    def check_scroll_position(self, event=None):
+        pos = self.tree.yview()
+        if pos[1] >= 0.95:
+            self.auto_scroll_active = True
 
-    def _calculate_anomaly_score(self, features):
-        """Optimized anomaly scoring"""
-        if not self.trained:
-            return 0
-        return self.anomaly_detector.decision_function(features)[0]
+    def start_sniffing(self):
+        sniff(iface="Wi-Fi", prn=self.packet_distribution, store=0)
 
-    def _deep_inspect(self, packet_meta):
-        """Memory-efficient deep inspection"""
-        payload = packet_meta.get('payload', b'')
-        inspection = {
-            'entropy': self._calculate_entropy(payload),
-            'size': len(payload),
-            'port': packet_meta.get('port', 0),
-            'is_whitelisted': packet_meta.get('port', 0) in self.encrypted_whitelist
-        }
+    def packet_distribution(self, packet):
+        with self._capture_lock:
+            if not self.is_capturing:
+                return
+            self.captured_packets.append(packet)
 
-        # Add pattern analysis if payload is large enough
-        if len(payload) >= 32:
-            inspection['pattern_variation'] = self._check_pattern_variation(payload)
+        try:
+            if not packet.haslayer(Raw):
+                capture.Raw_less_distribution(packet)
+            else:
+                Raw_application.Raw_packet_distribution(packet)
+        except Exception as e:
+            self.current_packet_id += 1
+            packet_id = self.current_packet_id
+            time = capture.Time(packet)
+            color = capture.color(packet_id)
+            total_length = len(packet)
 
-        return inspection
+            if packet.haslayer(IP):
+                src = capture.Source_ip(packet)
+                dst = capture.Destination_ip(packet)
+                chksum = packet[IP].chksum
+                protocol_num = packet[IP].proto
+                protocol = capture.Network_protocol(protocol_num)
+                ttl = packet[IP].ttl
+            elif packet.haslayer(IPv6):
+                print("Ipv6")
+                src = packet[IPv6].src
+                dst = packet[IPv6].dst
+                ttl = packet[IPv6].hlim
+                chksum = "---"
+                protocol_num = packet[IPv6].nh
+                protocol = capture.Network_protocol(protocol_num)
+            elif packet.haslayer(Ether):
+                print("Mac")
+                src = packet[Ether].src
+                dst = packet[Ether].dst
+                type_ = packet[Ether].type
+                chksum = "---"
+                protocol = capture.macadress_protocol(type_)
+                ttl = "---"
+            else:
+                src = "Unknown"
+                dst = "Unknown"
+                chksum = "---"
+                protocol = "Unknown"
+                ttl = "---"
 
-    def _check_pattern_variation(self, payload, chunk_size=16):
-        """Efficient pattern variation analysis"""
-        unique_chunks = set()
-        for i in range(0, min(len(payload), 256), chunk_size):
-            unique_chunks.add(hash(payload[i:i + chunk_size]))
-        return len(unique_chunks) / (min(len(payload), 256) / chunk_size)
+            raw_data = bytes(packet) if packet.haslayer(Raw) else b''
+            scan_report = Scanner.Scan(packet) if hasattr(Scanner, 'Scan') else "Scanner module not available"
+            info = f"TTL: {ttl}, Error in distribution: {str(e)}"
+
+            self.root.after(0, self.insert, packet_id, time, src, dst, protocol,
+                            chksum, total_length, info, color, raw_data, scan_report)
+
+    def on_close(self):
+        self.set_capture_state(False, clear_on_stop=False)
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()
 
 
-# Global instance with optimized memory usage
-packet_analyzer = AdvancedPacketAnalyzer()
-
-
-def scan_packet_with_yara(packet_data):
-    """Optimized wrapper function"""
-    return packet_analyzer.scan_packet(packet_data)
+if __name__ == "__main__":
+    app = PacketViewer()
+    # app.run()
