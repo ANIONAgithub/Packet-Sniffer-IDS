@@ -1,6 +1,6 @@
 from logging import exception
 
-from aiohttp.helpers import should_remove_content_length
+# from aiohttp.helpers import should_remove_content_length
 from scapy.all import *
 from scapy.layers.dns import DNS
 from scapy.layers.inet import TCP, IP, UDP, ICMP
